@@ -24,6 +24,10 @@ export interface Bridge {
   onPolarNow(cb: () => void): void;
   /** "Send the snow plow now". */
   onPlowNow(cb: () => void): void;
+  /** "Send the troll now". */
+  onTrollNow(cb: () => void): void;
+  /** "Send the bunny now". */
+  onBunnyNow(cb: () => void): void;
   setHitRegions(regions: Rect[], capture: boolean): void;
 }
 
@@ -63,6 +67,12 @@ class TauriBridge implements Bridge {
   onPlowNow(cb: () => void) {
     void listen("frostbite://plow", () => cb());
   }
+  onTrollNow(cb: () => void) {
+    void listen("frostbite://troll", () => cb());
+  }
+  onBunnyNow(cb: () => void) {
+    void listen("frostbite://bunny", () => cb());
+  }
   setHitRegions(regions: Rect[], capture: boolean) {
     void invoke("set_hit_regions", { regions, capture });
   }
@@ -76,7 +86,8 @@ class TauriBridge implements Bridge {
  * - `?icons=N` (default 6): fake desktop icons (drag to move), behind windows.
  * - Keys stand in for the tray menu: S snow, 1/2/3 intensity, ←/→ wind,
  *   W windows, T taskbar, O desktop icons, I icicles, N snowman, F snowball fights, X shake off,
- *   P pause (fullscreen), B battery, A send Santa now, M Santa on/off, C polar chase now, D snow plow now.
+ *   P pause (fullscreen), B battery, A send Santa now, M Santa on/off, C polar chase now, D snow plow now,
+ *   G send the troll now, H troll on/off, R send the bunny now, U bunny on/off.
  */
 class BrowserBridge implements Bridge {
   readonly native = false;
@@ -95,6 +106,8 @@ class BrowserBridge implements Bridge {
   private santaCbs: (() => void)[] = [];
   private polarCbs: (() => void)[] = [];
   private plowCbs: (() => void)[] = [];
+  private trollCbs: (() => void)[] = [];
+  private bunnyCbs: (() => void)[] = [];
 
   constructor() {
     document.body.classList.add("preview");
@@ -155,6 +168,10 @@ class BrowserBridge implements Bridge {
       case "m": s.santa = !s.santa; break;
       case "c": for (const cb of this.polarCbs) cb(); return;
       case "d": for (const cb of this.plowCbs) cb(); return;
+      case "g": for (const cb of this.trollCbs) cb(); return;
+      case "h": s.troll = !s.troll; break;
+      case "r": for (const cb of this.bunnyCbs) cb(); return;
+      case "u": s.bunny = !s.bunny; break;
       case "p": this.setPower({ ...this.power, paused: !this.power.paused }); return;
       case "b": this.setPower({ ...this.power, battery: !this.power.battery }); return;
       default: return;
@@ -353,6 +370,12 @@ class BrowserBridge implements Bridge {
   }
   onPlowNow(cb: () => void) {
     this.plowCbs.push(cb);
+  }
+  onTrollNow(cb: () => void) {
+    this.trollCbs.push(cb);
+  }
+  onBunnyNow(cb: () => void) {
+    this.bunnyCbs.push(cb);
   }
   setHitRegions() {}
 }

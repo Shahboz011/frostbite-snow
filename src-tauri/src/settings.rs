@@ -38,6 +38,15 @@ pub struct Settings {
     pub polar_chase: bool,
     /// A bulldozer clears the taskbar snow every 10 minutes.
     pub plow: bool,
+    /// A big grumpy troll rises from the bottom now and then, growls and
+    /// stomps. Off by default: it makes noise.
+    pub troll: bool,
+    /// Troll sound volume, 0 (silent) … 1.
+    pub troll_volume: f32,
+    /// A snow hare hops along the taskbar snow now and then; his steps crunch.
+    pub bunny: bool,
+    /// Bunny step sound volume, 0 (silent) … 1.
+    pub bunny_volume: f32,
 }
 
 impl Default for Settings {
@@ -57,6 +66,10 @@ impl Default for Settings {
             santa: true,
             polar_chase: true,
             plow: true,
+            troll: false,
+            troll_volume: 0.5,
+            bunny: true,
+            bunny_volume: 0.5,
         }
     }
 }
@@ -70,6 +83,14 @@ impl Settings {
             self.wind = 0.0;
         }
         self.wind = self.wind.clamp(-1.0, 1.0);
+        if !self.troll_volume.is_finite() {
+            self.troll_volume = 0.5;
+        }
+        self.troll_volume = self.troll_volume.clamp(0.0, 1.0);
+        if !self.bunny_volume.is_finite() {
+            self.bunny_volume = 0.5;
+        }
+        self.bunny_volume = self.bunny_volume.clamp(0.0, 1.0);
         self
     }
 
@@ -122,6 +143,23 @@ mod tests {
         assert_eq!(Settings::load(&p), s);
         assert_eq!(Settings::load(&p).wind_step(), -1);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn troll_is_off_by_default_and_volume_is_clamped() {
+        let s: Settings = serde_json::from_str(r#"{"trollVolume":3}"#).unwrap();
+        let s = s.sanitize();
+        assert!(!s.troll);
+        assert_eq!(s.troll_volume, 1.0);
+        assert!(!Settings::default().troll);
+    }
+
+    #[test]
+    fn bunny_is_on_by_default_and_volume_is_clamped() {
+        let s: Settings = serde_json::from_str(r#"{"bunnyVolume":-2}"#).unwrap();
+        let s = s.sanitize();
+        assert!(s.bunny);
+        assert_eq!(s.bunny_volume, 0.0);
     }
 
     #[test]

@@ -386,6 +386,15 @@ export class LedgeSet {
     this.melting = any;
   }
 
+  /** A heavy stomp: window and icon piles fall as clumps; the ground keeps its snow. */
+  shakeWindows(): void {
+    for (const l of this.list) {
+      if (l.kind === LedgeKind.Ground) continue;
+      this.pushBox(l);
+      l.shed(0, 0, this.emit);
+    }
+  }
+
   /** Tray "shake off": window piles fall as clumps, ground snow vanishes. */
   shakeAll(): void {
     for (const l of this.list) {
@@ -675,6 +684,31 @@ export class LedgeSet {
       if (y >= top && prevY <= l.y + 0.5 && (!best || top < best.top)) best = { ledge: l, top };
     }
     return best;
+  }
+
+  /**
+   * The nearest snow surface at x whose top is at or below y: the top of a
+   * visible window edge, or the ground. Icons are skipped. Used for rolling,
+   * placing and landing snowballs on window tops as well as the ground.
+   */
+  surfaceBelow(x: number, y: number): { ledge: Ledge; top: number } | undefined {
+    let best: { ledge: Ledge; top: number } | undefined;
+    for (const l of this.list) {
+      if (l.kind === LedgeKind.Icon) continue;
+      const rx = x - l.x;
+      if (rx < 0 || rx >= l.width) continue;
+      const c = (rx / l.colW) | 0;
+      if (!l.mask[c]) continue;
+      const top = l.y - l.h[c];
+      if (top >= y && (!best || top < best.top)) best = { ledge: l, top };
+    }
+    return best;
+  }
+
+  /** Is the edge of ledge `l` at screen x visible (on it and not covered by a higher window)? */
+  visibleAt(l: Ledge, x: number): boolean {
+    const c = Math.floor((x - l.x) / l.colW);
+    return c >= 0 && c < l.cols && !!l.mask[c];
   }
 
   /** The ground ledge under screen x, if snow on the taskbar is enabled. */

@@ -33,6 +33,8 @@ pub fn run() {
             commands::send_santa,
             commands::send_polar,
             commands::send_plow,
+            commands::send_troll,
+            commands::send_bunny,
             commands::shake_snow,
             commands::quit_app,
         ])

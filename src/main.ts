@@ -9,6 +9,10 @@ import { Santa } from "./snow/santa";
 import { SantaLayer } from "./snow/santaLayer";
 import { PolarChase, PolarLayer } from "./snow/polar";
 import { PlowLayer, SnowPlow } from "./snow/plow";
+import { Troll } from "./snow/troll";
+import { TrollLayer } from "./snow/trollRender";
+import { Bunny } from "./snow/bunny";
+import { BunnyLayer } from "./snow/bunnyRender";
 import { DEFAULT_SETTINGS } from "./types";
 import type { Layout, Power, Settings, Surfaces } from "./types";
 
@@ -18,6 +22,8 @@ const objectCanvas = document.getElementById("objects") as HTMLCanvasElement;
 const santaCanvas = document.getElementById("santa") as HTMLCanvasElement;
 const critterCanvas = document.getElementById("critters") as HTMLCanvasElement;
 const plowCanvas = document.getElementById("plow") as HTMLCanvasElement;
+const trollCanvas = document.getElementById("troll") as HTMLCanvasElement;
+const bunnyCanvas = document.getElementById("bunny") as HTMLCanvasElement;
 const debugEl = document.getElementById("debug") as HTMLDivElement;
 
 const bridge = createBridge();
@@ -42,6 +48,8 @@ const now = () => performance.now() / 1000;
 
 const santa = new Santa(sim.ledges, (x, y, vx, vy, m, k) => sim.emitClump(x, y, vx, vy, m, k), now());
 const santaLayer = new SantaLayer(santaCanvas);
+// Throw a snowball at Santa's sleigh to knock it out of the sky.
+yard.hitTest = (x, y, r, vx) => santa.hitBySnowball(x, y, r, vx);
 const polar = new PolarChase(sim.ledges, (x, y, vx, vy, m, k) => sim.emitClump(x, y, vx, vy, m, k), now());
 const polarLayer = new PolarLayer(critterCanvas);
 // Snowmen on the ground are obstacles the plow lifts its blade for.
@@ -52,6 +60,21 @@ const plow = new SnowPlow(
   now(),
 );
 const plowLayer = new PlowLayer(plowCanvas);
+// The troll (off by default). His stomp shakes the snow off the windows,
+// topples every snowman, and gives the whole screen a jolt.
+const troll = new Troll(now(), () => {
+  sim.ledges.shakeWindows();
+  yard.knockAll();
+  document.body.animate(
+    [{ transform: "translate(0, 0)" }, { transform: "translate(-6px, 4px)" }, { transform: "translate(5px, -3px)" }, { transform: "translate(-3px, 2px)" }, { transform: "translate(0, 0)" }],
+    { duration: 420, easing: "ease-out" },
+  );
+  wake();
+});
+const trollLayer = new TrollLayer(trollCanvas);
+// A snow hare hops along the ground snow now and then; his steps crunch.
+const bunny = new Bunny(now(), sim.ledges);
+const bunnyLayer = new BunnyLayer(bunnyCanvas);
 /** If a flight comes due while it can't happen (fullscreen app, off), try again this soon. */
 const SANTA_RETRY = 60;
 
@@ -61,6 +84,14 @@ function santaAllowed(): boolean {
 
 function polarAllowed(): boolean {
   return settings.polarChase && settings.enabled;
+}
+
+function trollAllowed(): boolean {
+  return settings.troll && settings.enabled;
+}
+
+function bunnyAllowed(): boolean {
+  return settings.bunny && settings.enabled && settings.snowOnTaskbar;
 }
 
 function plowAllowed(): boolean {
@@ -87,6 +118,10 @@ function resize(): void {
   polarLayer.resize(w, h, s);
   polar.dirty = true;
   plowLayer.resize(w, h, s);
+  trollLayer.resize(w, h, s);
+  troll.dirty = true;
+  bunnyLayer.resize(w, h, s);
+  bunny.dirty = true;
   plow.dirty = true;
   yard.dirty = true;
   if (debug) drawMonitorOutlines();
@@ -99,6 +134,8 @@ function applyLayout(l: Layout): void {
   santa.setLayout(l);
   polar.setLayout(l);
   plow.setLayout(l);
+  troll.setLayout(l);
+  bunny.setLayout(l);
   yard.bounds = { w: l.width, h: l.height };
   sim.ledges.setLayout(l, surfaces, now());
   resize();
@@ -132,6 +169,11 @@ function applySettings(s: Settings): void {
   if (!santaAllowed()) santa.clear();
   if (!polarAllowed()) polar.clear();
   if (!plowAllowed()) plow.clear();
+  troll.volume = typeof s.trollVolume === "number" ? s.trollVolume : 0.5;
+  // A troll sent by hand finishes his visit even with the scheduled one off.
+  if (!s.enabled) troll.clear();
+  bunny.volume = typeof s.bunnyVolume === "number" ? s.bunnyVolume : 0.5;
+  if (!s.enabled || !s.snowOnTaskbar) bunny.clear();
   updateFpsCap();
   wake();
 }
@@ -145,14 +187,14 @@ function applyPower(p: Power): void {
 
 /** Tell Rust where the overlay should take the mouse; set the cursor shape. */
 function syncInteraction(): void {
-  const regions = yard.hitRegions().concat(santa.hitRegions(), polar.hitRegions());
+  const regions = yard.hitRegions().concat(santa.hitRegions(), polar.hitRegions(), troll.hitRegions(), bunny.hitRegions());
   const capture = yard.capturing;
   const key = JSON.stringify(regions) + capture;
   if (key !== hitKey) {
     hitKey = key;
     bridge.setHitRegions(regions, capture);
   }
-  const cur = yard.cursorStyle || santa.cursorStyle || polar.cursorAt(yard.cursorX, yard.cursorY);
+  const cur = yard.cursorStyle || santa.cursorStyle || polar.cursorAt(yard.cursorX, yard.cursorY) || troll.cursorAt(yard.cursorX, yard.cursorY) || bunny.cursorAt(yard.cursorX, yard.cursorY);
   if (document.body.style.cursor !== cur) document.body.style.cursor = cur;
 }
 
@@ -179,6 +221,18 @@ function installPointer(): void {
         return;
       }
       if (e.button !== 0) return;
+      if (troll.click(x, y)) {
+        e.preventDefault();
+        e.stopPropagation();
+        wake();
+        return;
+      }
+      if (bunny.click(x, y)) {
+        e.preventDefault();
+        e.stopPropagation();
+        wake();
+        return;
+      }
       if (polar.click(x, y)) {
         e.preventDefault();
         e.stopPropagation();
@@ -282,6 +336,20 @@ const loop = new FrameLoop((dt) => {
     plowLayer.render(plow);
   }
 
+  troll.update(dt);
+  if (troll.dirty) {
+    troll.dirty = false;
+    trollLayer.render(troll);
+    syncInteraction();
+  }
+
+  bunny.update(dt);
+  if (bunny.dirty) {
+    bunny.dirty = false;
+    bunnyLayer.render(bunny);
+    syncInteraction();
+  }
+
   pileTimer += dt;
   if (sim.ledges.boxes.length > 0 || pileTimer >= PILE_REDRAW_INTERVAL) {
     pileTimer = 0;
@@ -300,13 +368,13 @@ const loop = new FrameLoop((dt) => {
         `monitors ${layout.monitors.length}  ${layout.width}×${layout.height}
 ` +
         `santa ${santaAllowed() ? `in ${Math.max(0, santa.nextAt - now()).toFixed(0)} s` : "off"}  gifts ${santa.gifts.length}  chase ${polar.scene ? polar.scene.stage : polarAllowed() ? `in ${Math.max(0, polar.nextAt - now()).toFixed(0)} s` : "off"}  plow ${plow.run ? "driving" : plowAllowed() ? `in ${Math.max(0, plow.nextAt - now()).toFixed(0)} s` : "off"}` +
-        (bridge.native ? "" : "\nkeys: S 1 2 3 ←→ W T O I N F X P B A M C D");
+        (bridge.native ? "" : "\nkeys: S 1 2 3 ←→ W T O I N F X P B A M C D G H R");
       fpsFrames = 0;
       fpsTime = 0;
       pileDraws = 0;
     }
   }
-  const more = !sim.idle || yard.busy || santa.busy || polar.busy || plow.busy;
+  const more = !sim.idle || yard.busy || santa.busy || polar.busy || plow.busy || troll.busy || bunny.busy;
   if (!more && debug) debugEl.textContent += "\n(idle: render loop stopped)";
   return more;
 });
@@ -321,7 +389,7 @@ async function start(): Promise<void> {
   applySettings(boot.settings);
   if (debug) {
     // Console access for tuning and perf checks.
-    Object.assign(window, { __frostbite: { sim, renderer, piles, yard, yardRenderer, santa, polar, plow, loop, layout: () => layout } });
+    Object.assign(window, { __frostbite: { sim, renderer, piles, yard, yardRenderer, santa, polar, plow, troll, bunny, loop, layout: () => layout } });
   }
 
   bridge.onLayout(applyLayout);
@@ -342,10 +410,21 @@ async function start(): Promise<void> {
   bridge.onPlowNow(() => {
     if (plowAllowed() && plow.start(now())) wake();
   });
+  bridge.onTrollNow(() => {
+    // Asked for by hand: comes even when the scheduled troll is off.
+    if (settings.enabled && troll.start(now())) wake();
+  });
+  bridge.onBunnyNow(() => {
+    // Asked for by hand: comes even when the scheduled bunny is off.
+    if (settings.enabled && settings.snowOnTaskbar && bunny.start(now())) wake();
+  });
   bridge.onCursor((c) => {
     sim.setCursor(c);
     yard.setCursor(c.x, c.y);
     santa.setCursor(c.x, c.y);
+    troll.setCursor(c.x, c.y);
+    bunny.setCursor(c.x, c.y);
+    if (troll.scene || bunny.scene) wake();
     if (yard.enabled || santa.gifts.length) wake();
   });
   installPointer();
@@ -377,6 +456,20 @@ async function start(): Promise<void> {
     // Not while the polar bear and penguin are on the taskbar.
     if (plowAllowed() && !power.paused && !document.hidden && !polar.scene && plow.start(t)) wake();
     else plow.nextAt = t + SANTA_RETRY;
+  }, 5000);
+  setInterval(() => {
+    const t = now();
+    if (t < troll.nextAt) return;
+    // Only when switched on, and never over Santa or the polar chase.
+    if (trollAllowed() && !power.paused && !document.hidden && !santa.flight && !polar.scene && troll.start(t)) wake();
+    else troll.nextAt = t + SANTA_RETRY;
+  }, 5000);
+  setInterval(() => {
+    const t = now();
+    if (t < bunny.nextAt) return;
+    // Not while the plow or the polar chase is on the taskbar.
+    if (bunnyAllowed() && !power.paused && !document.hidden && !plow.run && !polar.scene && bunny.start(t)) wake();
+    else bunny.nextAt = t + SANTA_RETRY;
   }, 5000);
 }
 

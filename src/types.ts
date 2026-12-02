@@ -55,6 +55,14 @@ export interface Settings {
   polarChase: boolean;
   /** A bulldozer clears the taskbar snow every 10 minutes. */
   plow: boolean;
+  /** A big grumpy troll rises from the bottom now and then and growls (off by default). */
+  troll: boolean;
+  /** Troll sound volume, 0 (silent) to 1. */
+  trollVolume: number;
+  /** A snow hare hops along the taskbar snow now and then; his steps crunch. */
+  bunny: boolean;
+  /** Bunny step sound volume, 0 (silent) to 1. */
+  bunnyVolume: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -72,6 +80,10 @@ export const DEFAULT_SETTINGS: Settings = {
   santa: true,
   polarChase: true,
   plow: true,
+  troll: false,
+  trollVolume: 0.5,
+  bunny: true,
+  bunnyVolume: 0.5,
 };
 
 export interface Power {

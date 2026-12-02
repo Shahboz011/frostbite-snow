@@ -77,6 +77,16 @@ pub fn send_plow(app: AppHandle<Wry>) {
 }
 
 #[tauri::command]
+pub fn send_troll(app: AppHandle<Wry>) {
+    let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://troll", ());
+}
+
+#[tauri::command]
+pub fn send_bunny(app: AppHandle<Wry>) {
+    let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://bunny", ());
+}
+
+#[tauri::command]
 pub fn shake_snow(app: AppHandle<Wry>) {
     let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://shake", ());
 }

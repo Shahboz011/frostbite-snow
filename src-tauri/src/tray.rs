@@ -21,6 +21,8 @@ pub struct TrayItems {
     santa: CheckMenuItem<Wry>,
     polar: CheckMenuItem<Wry>,
     plow: CheckMenuItem<Wry>,
+    troll: CheckMenuItem<Wry>,
+    bunny: CheckMenuItem<Wry>,
     startup: Option<CheckMenuItem<Wry>>,
 }
 
@@ -61,6 +63,10 @@ pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let santa_now = MenuItemBuilder::with_id("santa-now", "Send Santa now").build(app)?;
     let polar = check("polar", "Fish thief (every 12 min)", s.polar_chase)?;
     let plow = check("plow", "Snow plow (every 10 min)", s.plow)?;
+    let troll = check("troll", "Troll (growls, makes noise)", s.troll)?;
+    let troll_now = MenuItemBuilder::with_id("troll-now", "Send the troll now").build(app)?;
+    let bunny = check("bunny", "Snow bunny", s.bunny)?;
+    let bunny_now = MenuItemBuilder::with_id("bunny-now", "Send the bunny now").build(app)?;
     let open_settings = MenuItemBuilder::with_id("settings", "Settings…").build(app)?;
     let platform_autostart = app.state::<AppState>().platform.autostart_enabled();
     let startup = match platform_autostart {
@@ -97,6 +103,10 @@ pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
         .item(&santa_now)
         .item(&polar)
         .item(&plow)
+        .item(&troll)
+        .item(&troll_now)
+        .item(&bunny)
+        .item(&bunny_now)
         .separator()
         .item(&wallpaper);
     if let Some(st) = &startup {
@@ -133,6 +143,8 @@ pub fn build(app: &AppHandle<Wry>) -> tauri::Result<()> {
         santa,
         polar,
         plow,
+        troll,
+        bunny,
         startup,
     });
     Ok(())
@@ -149,6 +161,16 @@ fn on_menu(app: &AppHandle<Wry>, id: &str) {
         "santa" => update(app, |s| s.santa = !s.santa),
         "polar" => update(app, |s| s.polar_chase = !s.polar_chase),
         "plow" => update(app, |s| s.plow = !s.plow),
+        "troll" => update(app, |s| s.troll = !s.troll),
+        "bunny" => update(app, |s| s.bunny = !s.bunny),
+        "bunny-now" => {
+            use tauri::Emitter;
+            let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://bunny", ());
+        }
+        "troll-now" => {
+            use tauri::Emitter;
+            let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://troll", ());
+        }
         "shake" => {
             use tauri::Emitter;
             let _ = app.emit_to(crate::OVERLAY_LABEL, "frostbite://shake", ());
@@ -203,6 +225,8 @@ pub fn sync(app: &AppHandle<Wry>, s: &Settings) {
     let _ = t.santa.set_checked(s.santa);
     let _ = t.polar.set_checked(s.polar_chase);
     let _ = t.plow.set_checked(s.plow);
+    let _ = t.troll.set_checked(s.troll);
+    let _ = t.bunny.set_checked(s.bunny);
     if let Some(st) = &t.startup {
         let _ = st.set_checked(s.launch_at_startup);
     }

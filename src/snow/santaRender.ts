@@ -1294,6 +1294,117 @@ export function drawSantaTeam(ctx: G, x: number, y: number, k: number, t: number
   ctx.restore();
 }
 
+// ------------------------------------------------------- after a crash
+
+/** A standing reindeer's body sits this far above the ground (k = 1). */
+export const DEER_STAND = 36;
+/** Where each reindeer was in the team (sleigh space, k = 1), for the crash. */
+export const TEAM_SLOTS = TEAM.map((d) => ({ x: d.x, y: d.y, far: d.far, lead: d.lead }));
+
+/**
+ * The sleigh on its own after the crash: no reindeer, a cracked side panel
+ * with a chunk knocked out, a snapped runner, and the cut reins hanging from
+ * Santa's hand. Same origin and space as drawSantaTeam.
+ */
+export function drawBrokenSleigh(ctx: G, x: number, y: number, k: number, t: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const scale = deviceScale(ctx);
+  blit(ctx, sprite("sleigh-back", scale, [-112, -72, 210, 108], paintSleighBack));
+  blit(ctx, sprite("sack", scale, [16, -112, 90, 100], paintSack, { shadow: true }));
+  blit(ctx, sprite("santa", scale, [-56, -102, 100, 92], paintSanta, { shadow: true }));
+  hat(ctx, t);
+  blit(ctx, sprite("sleigh-front", scale, [-112, -72, 222, 108], paintSleighFront, { shadow: true }));
+
+  // A chunk knocked out of the front corner, showing the dark inside.
+  ctx.fillStyle = "#1a0d08";
+  ctx.beginPath();
+  ctx.moveTo(-96, -14);
+  ctx.lineTo(-80, -20);
+  ctx.lineTo(-72, -8);
+  ctx.lineTo(-78, 2);
+  ctx.lineTo(-70, 12);
+  ctx.lineTo(-92, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 200, 150, 0.35)"; // splintered edge catching the light
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Cracks running across the side panel.
+  const crack = (pts: Pt[], w: number) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
+    ctx.strokeStyle = "rgba(30, 10, 5, 0.9)";
+    ctx.lineWidth = w;
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 210, 170, 0.25)";
+    ctx.lineWidth = w * 0.4;
+    ctx.save();
+    ctx.translate(0.8, 0.8);
+    ctx.stroke();
+    ctx.restore();
+  };
+  crack([[-72, -8], [-55, -20], [-44, -14], [-28, -30], [-18, -26]], 1.8);
+  crack([[-55, -20], [-50, -2], [-36, 4]], 1.2);
+  crack([[10, -34], [18, -18], [12, -4], [26, 6]], 1.4);
+
+  // The runner snapped near the front: a gap and a bent piece sticking out.
+  ctx.fillStyle = "#1a0d08";
+  ctx.fillRect(-46, 22, 12, 10);
+  ctx.strokeStyle = GOLD_DARK;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(-34, 27);
+  ctx.quadraticCurveTo(-28, 36, -16, 40);
+  ctx.stroke();
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Cut reins drooping from Santa's hand to the snow.
+  ctx.strokeStyle = LEATHER;
+  ctx.lineWidth = 1.6;
+  for (const [dx, len] of [[-6, 58], [4, 66]] as const) {
+    ctx.beginPath();
+    ctx.moveTo(REIN_HAND[0], REIN_HAND[1]);
+    ctx.quadraticCurveTo(REIN_HAND[0] - 30 + dx, REIN_HAND[1] + len * 0.6, REIN_HAND[0] - 46 + dx, REIN_HAND[1] + len);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * One reindeer on its own after the harness snapped, hooves on `ground`.
+ * dir 1 faces left (as in flight), -1 faces right. `gait` drives the legs;
+ * `standing` holds them still. A torn strap hangs from its collar.
+ */
+export function drawLooseDeer(
+  ctx: G, x: number, ground: number, k: number, gait: number,
+  dir: 1 | -1, rot: number, far: boolean, lead: boolean, standing: boolean,
+): void {
+  ctx.save();
+  ctx.translate(x, ground);
+  ctx.scale(k * dir, k);
+  ctx.rotate(rot);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const scale = deviceScale(ctx);
+  const slot: DeerSlot = { x: 0, y: -DEER_STAND, phase: standing ? -gait * GALLOP : 0, far, lead };
+  reindeer(ctx, gait, slot, scale);
+  ctx.strokeStyle = far ? mix(LEATHER, NIGHT, 0.4) : LEATHER;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(COLLAR[0], -DEER_STAND + COLLAR[1]);
+  ctx.quadraticCurveTo(COLLAR[0] + 10, -DEER_STAND + 14, COLLAR[0] + 18, -DEER_STAND + 24);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Point just behind the sleigh, for a sparkle trail (sleigh space, k = 1). */
 export const SLEIGH_TAIL = { x: 92, y: 18 };
 /** Extent of the team in sleigh space, k = 1. */

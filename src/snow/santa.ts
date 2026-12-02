@@ -8,7 +8,8 @@
  */
 import type { Layout, MonitorInfo, Rect, Surfaces } from "../types";
 import { groundY, type EmitClump, type LedgeSet } from "./ledges";
-import { TEAM_EXTENT } from "./santaRender";
+import { DEER_STAND, TEAM_EXTENT, TEAM_SLOTS } from "./santaRender";
+import type { ElfPose } from "./elves";
 
 /** First flight this long after start, so a new user sees him soon. */
 export const FIRST_FLIGHT = 60;
@@ -77,6 +78,49 @@ export interface Burst {
   prize: string;
 }
 
+/** One of the helper elves who come to carry the knocked-down team away. */
+export interface Elf {
+  x: number;
+  /** Where along the team it grabs on (sleigh space, k = 1). */
+  slot: number;
+  dir: 1 | -1;
+  pose: ElfPose;
+  look: number;
+  t: number;
+}
+
+/** A reindeer that broke out of the harness in the crash. y = hooves. */
+export interface LooseDeer {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  /** 1 faces left (as in flight), -1 faces right. */
+  dir: 1 | -1;
+  far: boolean;
+  lead: boolean;
+  gait: number;
+  moving: boolean;
+  state: "tumble" | "dazed" | "follow";
+  t: number;
+  /** Place in the line when walking off (0 = next to the sleigh). */
+  rank: number;
+}
+
+/** A bit of the sleigh that broke off: a red panel plank, a gold runner curl, a bell. */
+export interface Piece {
+  kind: "plank" | "curl" | "bell";
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  landed: boolean;
+}
+
 export interface Flight {
   x: number;
   y: number;
@@ -86,6 +130,28 @@ export interface Flight {
   x1: number;
   /** Screen x positions still to drop a gift at (descending). */
   drops: number[];
+  /**
+   * fly: crossing the sky. fall: hit by a snowball, tumbling down.
+   * down: crashed in the snow, dizzy. carry: elves take the team away.
+   */
+  mode: "fly" | "fall" | "down" | "carry";
+  modeT: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  va: number;
+  /** Animation clock for the team (slows once it is on the ground). */
+  animT: number;
+  elves: Elf[];
+  /** After the crash: the reindeer, out of the harness, and the broken-off bits. */
+  deer: LooseDeer[];
+  pieces: Piece[];
+  /** Which way the elves carry it off (-1 left, 1 right). */
+  carryDir: 1 | -1;
+  /** Which side of the sleigh the reindeer walk on (-1 left, 1 right). */
+  deerSide: 1 | -1;
+  say: string;
+  sayT: number;
 }
 
 export class Santa {
@@ -162,7 +228,11 @@ export class Santa {
       drops.push(a + Math.random() * (b - a) - 55 * k);
     }
     drops.sort((a, b) => b - a);
-    this.flight = { x: x0, y: baseY, baseY, k, t: 0, x1, drops };
+    this.flight = {
+      x: x0, y: baseY, baseY, k, t: 0, x1, drops,
+      mode: "fly", modeT: 0, vx: 0, vy: 0, angle: 0, va: 0, animT: 0,
+      elves: [], deer: [], pieces: [], carryDir: 1, deerSide: -1, say: "", sayT: 0,
+    };
     this.dirty = true;
     return true;
   }
@@ -181,18 +251,250 @@ export class Santa {
     const f = this.flight;
     if (f) {
       f.t += dt;
-      f.x -= SPEED * f.k * dt;
-      f.y = f.baseY + Math.sin(f.t * 0.9) * 18 * f.k;
-      this.trail(f, dt);
-      while (f.drops.length && f.x <= f.drops[0]) {
-        f.drops.shift();
-        this.dropGift(f);
+      f.modeT += dt;
+      f.sayT = Math.max(0, f.sayT - dt);
+      if (f.mode === "fly") {
+        f.animT += dt;
+        f.x -= SPEED * f.k * dt;
+        f.y = f.baseY + Math.sin(f.t * 0.9) * 18 * f.k;
+        this.trail(f, dt);
+        while (f.drops.length && f.x <= f.drops[0]) {
+          f.drops.shift();
+          this.dropGift(f);
+        }
+        if (f.x < f.x1) this.flight = null;
+      } else {
+        this.updateCrash(f, dt);
       }
-      if (f.x < f.x1) this.flight = null;
       this.dirty = true;
     }
     this.updateGifts(dt);
     this.updateFx(dt);
+  }
+
+  // --- knocked down by a snowball ---------------------------------------------
+
+  /**
+   * A thrown snowball at (x, y) with radius r: if it hits the flying team,
+   * the sleigh is knocked out of the sky. Returns true when it hit.
+   */
+  hitBySnowball(x: number, y: number, r: number, vx: number): boolean {
+    const f = this.flight;
+    if (!f || f.mode !== "fly") return false;
+    const x0 = f.x + TEAM_EXTENT.left * f.k;
+    const x1 = f.x + TEAM_EXTENT.right * f.k;
+    // Skip the empty sky above the antlers; the sleigh and reindeer are lower down.
+    const y0 = f.y + (TEAM_EXTENT.top + 40) * f.k;
+    const y1 = f.y + TEAM_EXTENT.bottom * f.k;
+    if (x + r < x0 || x - r > x1 || y + r < y0 || y - r > y1) return false;
+    f.mode = "fall";
+    f.modeT = 0;
+    f.vx = -SPEED * f.k * 0.55 + vx * 0.15;
+    f.vy = -140 * f.k;
+    f.va = (x > f.x - 60 * f.k ? -1 : 1) * 1.6;
+    f.say = Math.random() < 0.5 ? "Ho-ho-NOOO!" : "Whoa-ho-ho!";
+    f.sayT = 1.8;
+    // Every gift still in the sack spills out.
+    for (let n = f.drops.splice(0).length; n > 0; n--) this.dropGift(f);
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (60 + Math.random() * 160) * f.k;
+      this.sparks.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 1, size: (1.4 + Math.random() * 2) * f.k * 1.6, star: i % 4 === 0, color: "235, 245, 255",
+      });
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  private updateCrash(f: Flight, dt: number): void {
+    const l = this.layout;
+    const floor = this.floorAt(f.x);
+    const rest = floor - TEAM_EXTENT.bottom * f.k;
+    if (f.mode === "fall") {
+      f.animT += dt * 2.5; // legs kick wildly
+      f.vy += 900 * f.k * dt;
+      f.vx -= f.vx * 0.4 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.angle += f.va * dt;
+      if (Math.random() < 0.6) {
+        this.sparks.push({ x: f.x + (Math.random() - 0.5) * 80 * f.k, y: f.y, vx: 0, vy: -20 * f.k, life: 0.7, size: 2.4 * f.k, star: Math.random() < 0.3, color: "255, 236, 170" });
+      }
+      if (f.y >= rest) {
+        f.y = rest;
+        f.mode = "down";
+        f.modeT = 0;
+        f.say = "Oof!";
+        f.sayT = 1.2;
+        // A big poof of snow where the team lands.
+        for (let i = 0; i < 40; i++) {
+          const px = f.x + (TEAM_EXTENT.left + Math.random() * (TEAM_EXTENT.right - TEAM_EXTENT.left)) * f.k;
+          this.emit(px, floor - 2 * f.k, (Math.random() - 0.5) * 260 * f.k, -(80 + Math.random() * 220) * f.k, 9 * f.k * f.k, f.k);
+        }
+        this.breakApart(f);
+      }
+      return;
+    }
+    this.updateLoose(f, dt);
+    // On the ground: settle to a slight tilt.
+    f.angle += (0.08 - f.angle) * Math.min(1, dt * 6);
+    if (f.mode === "down") {
+      f.y = rest;
+      if (f.modeT > 1.4 && !f.elves.length && l) {
+        // The helpers come in from the nearer screen edge.
+        const mid = f.x + ((TEAM_EXTENT.left + TEAM_EXTENT.right) / 2) * f.k;
+        f.carryDir = mid < l.width / 2 ? -1 : 1;
+        const startX = f.carryDir < 0 ? -40 * f.k : l.width + 40 * f.k;
+        // They grab the sleigh: back, middle and front.
+        const slots = [70, -10, -90];
+        f.elves = slots.map((slot, i) => ({
+          x: startX + f.carryDir * i * 46 * f.k,
+          slot,
+          dir: (f.carryDir < 0 ? 1 : -1) as 1 | -1,
+          pose: "run" as ElfPose,
+          look: i,
+          t: Math.random() * 3,
+        }));
+      }
+      let arrived = f.elves.length > 0;
+      for (const e of f.elves) {
+        e.t += dt;
+        const d = f.x + e.slot * f.k - e.x;
+        if (Math.abs(d) > 3 * f.k) {
+          e.x += Math.sign(d) * Math.min(Math.abs(d), 150 * f.k * dt);
+          e.dir = d > 0 ? 1 : -1;
+          e.pose = "run";
+          arrived = false;
+        } else {
+          e.pose = "stand";
+        }
+      }
+      if (arrived && f.modeT > 2) {
+        f.mode = "carry";
+        f.modeT = 0;
+        f.say = "Hup! Hup! Hup!";
+        f.sayT = 2.2;
+        for (const e of f.elves) { e.pose = "carry"; e.dir = f.carryDir; }
+        // The reindeer get up and walk along in a line on whichever side they
+        // ended up, nearest first, so nobody has to cross the sleigh.
+        const mean = f.deer.reduce((a, d) => a + d.x, 0) / Math.max(1, f.deer.length);
+        f.deerSide = mean >= f.x ? 1 : -1;
+        [...f.deer].sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x)).forEach((d, i) => { d.rank = i; });
+        for (const d of f.deer) d.state = "follow";
+      }
+      return;
+    }
+    // carry: lift it up and march it off the screen
+    f.y = rest - Math.min(1, f.modeT / 0.5) * 22 * f.k;
+    f.x += f.carryDir * 85 * f.k * dt;
+    f.animT += dt * 0.3;
+    for (const e of f.elves) {
+      e.t += dt;
+      e.x = f.x + e.slot * f.k;
+    }
+    if (f.modeT > 3.5 && f.sayT === 0) { f.say = "Hup! Hup!"; f.sayT = 1.2; f.modeT = 2.2; }
+    // Done once the sleigh and every reindeer are off the screen.
+    const w = l ? l.width : 0;
+    const gone = (left: number, right: number) => (f.carryDir > 0 ? left > w + 60 * f.k : right < -60 * f.k);
+    const sleighGone = gone(f.x - 115 * f.k, f.x + 115 * f.k);
+    const deerGone = f.deer.every((d) => gone(d.x - 90 * f.k, d.x + 90 * f.k));
+    if (sleighGone && deerGone) this.flight = null;
+  }
+
+  /** On impact: the harness snaps, the reindeer tumble free, bits fly off the sleigh. */
+  private breakApart(f: Flight): void {
+    const ca = Math.cos(f.angle), sa = Math.sin(f.angle);
+    f.deer = TEAM_SLOTS.map((s) => {
+      const x = f.x + (s.x * ca - s.y * sa) * f.k;
+      const y = f.y + (s.x * sa + s.y * ca) * f.k + DEER_STAND * f.k;
+      return {
+        x, y: Math.min(y, this.floorAt(x)),
+        vx: (Math.random() - 0.65) * 220 * f.k,
+        vy: -(140 + Math.random() * 180) * f.k,
+        rot: 0,
+        vr: (Math.random() - 0.5) * 9,
+        dir: 1 as const,
+        far: s.far,
+        lead: s.lead,
+        gait: Math.random() * 3,
+        moving: false,
+        state: "tumble" as const,
+        t: 0,
+        rank: 0,
+      };
+    });
+    const kinds: Piece["kind"][] = ["plank", "plank", "curl", "bell"];
+    f.pieces = kinds.map((kind) => ({
+      kind,
+      x: f.x + (-90 + Math.random() * 60) * f.k,
+      y: f.y - 10 * f.k,
+      vx: (Math.random() - 0.5) * 320 * f.k,
+      vy: -(160 + Math.random() * 200) * f.k,
+      rot: Math.random() * 6,
+      vr: (Math.random() - 0.5) * 14,
+      landed: false,
+    }));
+    f.say = "Oof! The harness!";
+    f.sayT = 1.6;
+  }
+
+  /** Reindeer tumbling, getting up, and later trotting after the sleigh; pieces settling. */
+  private updateLoose(f: Flight, dt: number): void {
+    const G = 900 * f.k;
+    for (const p of f.pieces) {
+      if (p.landed) continue;
+      p.vy += G * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      const fl = this.floorAt(p.x) - 3 * f.k;
+      if (p.y >= fl) { p.y = fl; p.landed = true; p.rot = p.kind === "bell" ? 0 : Math.round(p.rot / Math.PI) * Math.PI + (Math.random() - 0.5) * 0.3; }
+    }
+    f.deer.forEach((d) => {
+      d.t += dt;
+      if (d.state === "tumble") {
+        d.vy += G * dt;
+        d.vx -= d.vx * 0.8 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.rot += d.vr * dt;
+        d.gait += dt * 3; // legs flailing
+        const fl = this.floorAt(d.x);
+        if (d.y >= fl) {
+          d.y = fl;
+          d.state = "dazed";
+          d.t = 0;
+          d.rot = Math.max(-0.5, Math.min(0.5, ((d.rot + Math.PI) % (Math.PI * 2)) - Math.PI));
+          this.emit(d.x, fl - 2 * f.k, (Math.random() - 0.5) * 120 * f.k, -90 * f.k, 6 * f.k * f.k, f.k);
+        }
+        return;
+      }
+      d.y = this.floorAt(d.x);
+      if (d.state === "dazed") {
+        // Lies a moment, then scrambles up and stands, shaking it off.
+        d.rot += ((d.t < 1 ? d.rot : 0) - d.rot) * Math.min(1, dt * 5);
+        d.moving = false;
+        return;
+      }
+      // follow: trot behind the sleigh in a line
+      d.rot += (0 - d.rot) * Math.min(1, dt * 5);
+      const tx = f.x + f.deerSide * (170 + d.rank * 95) * f.k;
+      const dx = tx - d.x;
+      d.moving = Math.abs(dx) > 6 * f.k;
+      if (d.moving) {
+        const sp = Math.min(Math.abs(dx), 150 * f.k * dt);
+        d.x += Math.sign(dx) * sp;
+        d.dir = dx < 0 ? 1 : -1;
+        d.gait += dt * 0.55;
+      } else {
+        d.dir = f.carryDir < 0 ? 1 : -1;
+        d.x += f.carryDir * 85 * f.k * dt;
+        d.gait += dt * 0.35;
+        d.moving = true;
+      }
+    });
   }
 
   private trail(f: Flight, dt: number): void {

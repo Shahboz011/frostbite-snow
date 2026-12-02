@@ -54,6 +54,20 @@ const TOGGLES: Toggle[] = [
     desc: "Every 10 minutes a bulldozer clears the snow off the taskbar (it drives around snowmen).",
     action: { id: "plowNow", label: "Send now" },
   },
+  {
+    key: "troll",
+    section: "fun",
+    name: "Troll",
+    desc: "Now and then a big grumpy troll rises from the bottom of the screen, growls and stomps the snow off. Click him to scare him away. Off by default.",
+    action: { id: "trollNow", label: "Send now" },
+  },
+  {
+    key: "bunny",
+    section: "fun",
+    name: "Snow bunny",
+    desc: "Now and then a little hare hops along the taskbar snow, leaving paw prints. Every hop crunches. Click him and he bolts.",
+    action: { id: "bunnyNow", label: "Send now" },
+  },
   { key: "winterWallpaper", section: "desktop", name: "Winter wallpaper", desc: "Turn off to get your own wallpaper back" },
   { key: "launchAtStartup", section: "desktop", name: "Launch at startup", desc: "Start Frostbite when you sign in" },
 ];
@@ -79,7 +93,7 @@ const api = {
   save(s: Settings): void {
     if (native) void invoke("update_settings", { settings: s });
   },
-  call(cmd: "send_santa" | "send_polar" | "send_plow" | "shake_snow" | "quit_app"): void {
+  call(cmd: "send_santa" | "send_polar" | "send_plow" | "send_troll" | "send_bunny" | "shake_snow" | "quit_app"): void {
     if (native) void invoke(cmd);
     else console.log(`[mock] ${cmd}`);
   },
@@ -122,7 +136,34 @@ function buildRows(autostartSupported: boolean): void {
     sw.append(input, document.createElement("span"));
     row.append(sw);
     $(t.section).append(row);
+    if (t.key === "troll") $(t.section).append(volumeRow("trollVolume", "Troll volume"));
+    if (t.key === "bunny") $(t.section).append(volumeRow("bunnyVolume", "Bunny steps volume"));
   }
+}
+
+/** Volume slider for a sound setting (0 = silent). */
+function volumeRow(key: "trollVolume" | "bunnyVolume", title: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "row";
+  const label = document.createElement("div");
+  label.className = "label";
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = title;
+  const d = document.createElement("div");
+  d.className = "desc";
+  d.id = `${key}Value`;
+  label.append(name, d);
+  const range = document.createElement("input");
+  range.type = "range";
+  range.id = key;
+  range.min = "0";
+  range.max = "100";
+  range.step = "5";
+  range.setAttribute("aria-label", title);
+  range.addEventListener("input", () => change({ [key]: Number(range.value) / 100 }));
+  row.append(label, range);
+  return row;
 }
 
 function change(patch: Partial<Settings>): void {
@@ -155,6 +196,19 @@ function render(): void {
   if (polarNow) polarNow.disabled = !(s.polarChase && s.enabled);
   const plowNow = document.getElementById("plowNow") as HTMLButtonElement | null;
   if (plowNow) plowNow.disabled = !(s.plow && s.enabled && s.snowOnTaskbar);
+  const trollNow = document.getElementById("trollNow") as HTMLButtonElement | null;
+  // Sending by hand works even with the scheduled visits off.
+  if (trollNow) trollNow.disabled = !s.enabled;
+  const bunnyNow = document.getElementById("bunnyNow") as HTMLButtonElement | null;
+  if (bunnyNow) bunnyNow.disabled = !(s.enabled && s.snowOnTaskbar);
+  for (const key of ["trollVolume", "bunnyVolume"] as const) {
+    const vol = document.getElementById(key) as HTMLInputElement | null;
+    if (!vol) continue;
+    const pct = Math.round((s[key] ?? 0.5) * 100);
+    vol.value = String(pct);
+    vol.disabled = key === "trollVolume" ? !s.troll : !s.bunny;
+    $(`${key}Value`).textContent = pct === 0 ? "Silent" : `${pct}%`;
+  }
 }
 
 /** A few slow flakes drifting across the header. */
@@ -208,6 +262,8 @@ async function start(): Promise<void> {
   $("santaNow")?.addEventListener("click", () => api.call("send_santa"));
   $("polarNow")?.addEventListener("click", () => api.call("send_polar"));
   $("plowNow")?.addEventListener("click", () => api.call("send_plow"));
+  $("trollNow")?.addEventListener("click", () => api.call("send_troll"));
+  $("bunnyNow")?.addEventListener("click", () => api.call("send_bunny"));
   $("shake").addEventListener("click", () => api.call("shake_snow"));
   $("quit").addEventListener("click", () => api.call("quit_app"));
 

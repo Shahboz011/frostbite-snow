@@ -110,6 +110,13 @@ export interface Stack {
   ledgeId: string;
   /** balls[0].y relative to the ledge's edge, fixed when it landed. */
   offset: number;
+  /** balls[0].x relative to the ledge's left end, so it rides along when a window moves. */
+  xOff: number;
+  /** Rolling speed along the ledge, relative to it (px/s): inertia when the window moves. */
+  relV: number;
+  /** The ledge's own sideways speed (smoothed) and x last frame. */
+  ledgeV: number;
+  lastLx: number;
   /** Knock-over animation: <0 = standing. */
   knockT: number;
   knockDir: number;
@@ -196,6 +203,8 @@ export class Yard {
   debris: Debris[] = [];
   chunks: Chunk[] = [];
   splats: Splat[] = [];
+  /** Set by the app: does a flying ball at (x, y) hit something (and knock it down)? */
+  hitTest: ((x: number, y: number, r: number, vx: number, vy: number) => boolean) | null = null;
   /** Overlay size, for screen-edge hits. */
   bounds = { w: Infinity, h: Infinity };
 
@@ -217,6 +226,7 @@ export class Yard {
   private dwellX = 0;
   private dwellY = 0;
   private pending: Pending | null = null;
+
 
   constructor(
     private ledges: LedgeSet,
@@ -264,20 +274,18 @@ export class Yard {
 
   // --- geometry -------------------------------------------------------------
 
-  private colAt(l: Ledge, x: number): number {
-    return Math.max(0, Math.min(l.cols - 1, Math.floor((x - l.x) / l.colW)));
-  }
-
-  /** Snow surface y at x on the ground ledge, or undefined if there's no ground. */
-  private surface(x: number): { l: Ledge; top: number } | undefined {
-    const l = this.ledges.groundAt(x);
-    if (!l) return undefined;
-    return { l, top: l.y - l.h[this.colAt(l, x)] };
+  /**
+   * The snow surface at x at or below y: the top of a visible window, or the
+   * ground. Snowballs roll, stand and land on window tops too.
+   */
+  private surface(x: number, y: number): { l: Ledge; top: number } | undefined {
+    const s = this.ledges.surfaceBelow(x, y);
+    return s ? { l: s.ledge, top: s.top } : undefined;
   }
 
   /** Cursor over a pile thick enough to grab? */
   private overPile(x: number, y: number): Ledge | undefined {
-    const s = this.surface(x);
+    const s = this.surface(x, y - 12);
     if (!s) return undefined;
     const k = s.l.scale;
     if (s.l.y - s.top < MIN_GRAB_H * k) return undefined;
@@ -299,10 +307,19 @@ export class Yard {
     return undefined;
   }
 
-  /** Re-seat every ball of a standing stack from the ground ledge. */
+  /** Re-seat every ball of a standing stack on its ledge (ground or a window top). */
   private seat(s: Stack): boolean {
     const l = this.ledges.get(s.ledgeId);
     if (!l) return false;
+    // Ride along when the window moves sideways.
+    const bx = l.x + s.xOff;
+    if (s.balls.length && s.balls[0].x !== bx) {
+      s.balls[0].x = bx;
+      this.dirty = true;
+    }
+    // On a window top: if that spot is now covered by another window, the
+    // snowman can't stay there.
+    if (s.balls.length && !this.ledges.visibleAt(l, bx)) return false;
     let y = l.y + s.offset;
     for (let i = 0; i < s.balls.length; i++) {
       const b = s.balls[i];
@@ -352,7 +369,12 @@ export class Yard {
       return true;
     }
     if (!this.armed || this.ballCount >= MAX_BALLS) return false;
-    const s = this.surface(x);
+    return this.startBall(x, y);
+  }
+
+  /** Scoop a small ball out of the pile under x and start rolling it. */
+  private startBall(x: number, y: number): boolean {
+    const s = this.surface(x, this.armY - 12);
     if (!s) return false;
     const k = s.l.scale;
     const r0 = R0 * k;
@@ -526,7 +548,66 @@ export class Yard {
     this.dirty = true;
   }
 
+  /** A big stomp nearby: every standing snowball and snowman topples over. */
+  knockAll(): void {
+    for (const s of this.stacks) {
+      if (s.knockT >= 0) continue;
+      s.knockT = 0;
+      s.knockDir = Math.random() < 0.5 ? -1 : 1;
+    }
+    this.dirty = true;
+  }
+
   // --- simulation -----------------------------------------------------------
+
+  /**
+   * Inertia on a moving window: the ball keeps its own momentum, so when the
+   * window speeds up or stops it rolls the other way along the top (snow
+   * friction slows it down). Rolled past an end, a single ball falls off and a
+   * snowman topples. Returns true when the stack left its ledge.
+   */
+  private slide(s: Stack, dt: number): boolean {
+    const l = this.ledges.get(s.ledgeId);
+    if (!l || dt <= 0 || !s.balls.length) return false;
+    const b0 = s.balls[0];
+    const k = b0.k;
+    // The window's speed, smoothed: window moves arrive in steps.
+    const rawV = (l.x - s.lastLx) / dt;
+    s.lastLx = l.x;
+    const prevV = s.ledgeV;
+    s.ledgeV += (rawV - s.ledgeV) * Math.min(1, dt * 10);
+    const accel = (s.ledgeV - prevV) / dt;
+    // A rolling ball resists being sped up: it lags behind, relative to the window.
+    // Snowmen are heavier and sit deeper in the snow, so they slide less.
+    const heavy = s.balls.length > 1;
+    s.relV -= accel * (heavy ? 0.35 : 0.7) * dt;
+    s.relV *= Math.exp(-dt * (heavy ? 3.2 : 1.6));
+    if (Math.abs(s.relV) < 2 * k && Math.abs(accel) < 5 * k) s.relV = 0;
+    if (s.relV === 0) return false;
+    s.xOff += s.relV * dt;
+    for (const b of s.balls) b.angle += (s.relV * dt) / b.r;
+    this.dirty = true;
+
+    // A snowman jerked hard enough tips over the way it's sliding.
+    if (heavy && Math.abs(s.relV) > 220 * k) {
+      s.knockT = 0;
+      s.knockDir = s.relV > 0 ? 1 : -1;
+      return true;
+    }
+    // Past either end of the window: off it goes.
+    if (s.xOff < 0 || s.xOff >= l.width) {
+      if (heavy) {
+        s.knockT = 0;
+        s.knockDir = s.relV > 0 ? 1 : -1;
+        return true;
+      }
+      b0.x = l.x + s.xOff;
+      this.stacks.splice(this.stacks.indexOf(s), 1);
+      this.falling.push({ ball: b0, vx: s.ledgeV + s.relV, vy: -20 * k, y0: b0.y, target: null });
+      return true;
+    }
+    return false;
+  }
 
   update(dt: number): void {
     if (!this.enabled && (this.stacks.length || this.held || this.falling.length)) this.clear();
@@ -540,6 +621,7 @@ export class Yard {
         if (u >= 1) this.burstStack(s);
         continue;
       }
+      if (this.slide(s, dt)) continue; // rolled off a moving window
       if (!this.seat(s)) {
         this.burstStack(s); // its ground vanished (monitor or taskbar change)
         continue;
@@ -626,7 +708,7 @@ export class Yard {
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.rot += d.vr * dt;
-      const s = this.surface(d.x);
+      const s = this.surface(d.x, d.y - d.vy * dt - d.r);
       if (s && d.y > s.top - d.r * 0.15 && d.vy > 0) {
         // Bounce once, then settle and slide to a stop.
         d.y = s.top - d.r * 0.15;
@@ -690,7 +772,8 @@ export class Yard {
       h.vy += (ivy - h.vy) * 0.5;
     }
     const nx = h.tx;
-    const s = this.surface(nx);
+    // The surface under the ball: a window top it's rolling along, or below it.
+    const s = this.surface(nx, b.y + b.r * SINK - 6 * b.k);
     const want = h.ty + h.offY;
     const rest = s ? s.top - b.r * SINK : Infinity;
     const dx = nx - b.x;
@@ -715,11 +798,18 @@ export class Yard {
       }
       f.vy += GRAVITY * b.k * dt;
       f.vx -= f.vx * 0.25 * dt;
+      const prevBottom = b.y + b.r * SINK;
       b.x += f.vx * dt;
       b.y += f.vy * dt;
       b.angle += (f.vx * dt) / b.r;
       this.dirty = true;
       if (this.hitEdge(f)) {
+        this.falling.splice(i, 1);
+        continue;
+      }
+      // A thrown ball can knock something out of the sky (Santa's sleigh).
+      if (!f.target && this.hitTest && this.hitTest(b.x, b.y, b.r, f.vx, f.vy)) {
+        this.shatter(b, f.vx * 0.3, -Math.abs(f.vy) * 0.2, Infinity);
         this.falling.splice(i, 1);
         continue;
       }
@@ -736,7 +826,8 @@ export class Yard {
         }
         continue;
       }
-      const s = this.surface(b.x);
+      // Land on the first snow surface below where the ball was: a window top or the ground.
+      const s = this.surface(b.x, prevBottom - 2 * b.k);
       if (!s) {
         this.burstBall(b.x, b.y, b.r, b.k, 0);
         this.falling.splice(i, 1);
@@ -756,6 +847,10 @@ export class Yard {
           balls: [b],
           ledgeId: s.l.id,
           offset: rest - s.l.y,
+          xOff: b.x - s.l.x,
+          relV: 0,
+          ledgeV: 0,
+          lastLx: s.l.x,
           knockT: -1,
           knockDir: 1,
           tilt: 0,
@@ -875,7 +970,7 @@ export class Yard {
         c.x = Math.max(c.r, Math.min(this.bounds.w - c.r, c.x));
         c.vx = -c.vx * 0.35;
       }
-      const s = this.surface(c.x);
+      const s = this.surface(c.x, c.y - c.vy * dt - c.r);
       const floor = s ? s.top - c.r * 0.6 : this.bounds.h + c.r * 3;
       if (c.y >= floor && c.vy > 0) {
         c.y = floor;
@@ -934,7 +1029,7 @@ export class Yard {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       this.dirty = true;
-      const s = this.surface(p.x);
+      const s = this.surface(p.x, p.y - p.vy * dt - p.r);
       const hitGround = s ? p.y + p.r >= s.top : false;
       if (p.t >= p.T || hitGround) {
         // Splat: a little puff of clumps that settle as snow.
@@ -969,7 +1064,7 @@ export class Yard {
       out.push({ x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) });
     }
     if (this.armed) {
-      const s = this.surface(this.armX);
+      const s = this.surface(this.armX, this.armY - 12);
       if (s) {
         const k = this.armK;
         const w = ARM_RANGE * k * 2.4;
