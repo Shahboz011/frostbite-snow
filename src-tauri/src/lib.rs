@@ -17,6 +17,9 @@ use settings::Settings;
 pub const OVERLAY_LABEL: &str = "overlay";
 
 pub fn run() {
+    // Start the log before any window exists: a page can load and run before
+    // `setup` (same folder as settings.json: %APPDATA%/<identifier>).
+    applog::init(std::env::var_os("APPDATA").map(|d| std::path::PathBuf::from(d).join("app.frostbite.desktop")));
     tauri::Builder::default()
         // Must be first: launching again (clicking the app icon while it runs)
         // opens Settings in the running instance.
@@ -52,7 +55,6 @@ pub fn run() {
             applog::write("INFO", &format!("{} page {:?}: {}", webview.label(), payload.event(), payload.url()));
         })
         .setup(|app| {
-            applog::init(app.path().app_config_dir().ok());
             applog::write(
                 "INFO",
                 &format!(

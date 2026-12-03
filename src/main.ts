@@ -400,7 +400,19 @@ const loop = new FrameLoop((dt) => {
 });
 
 async function start(): Promise<void> {
-  const boot = await bridge.boot();
+  // The page can load before the app has measured the screens and read the
+  // settings (seen on a fast PC: "0x0, 0 monitor(s)" and no snow, for good).
+  // Ask again until the screens are known.
+  let boot = await bridge.boot();
+  let tries = 0;
+  while (boot.layout.monitors.length === 0 && tries < 80) {
+    tries++;
+    await new Promise((r) => setTimeout(r, 250));
+    boot = await bridge.boot();
+  }
+  if (tries > 0) {
+    logLine("info", "snow", boot.layout.monitors.length ? `screens known after ${tries} retries` : "screens still unknown after 20 s");
+  }
   debug = boot.debug;
   debugEl.style.display = debug ? "block" : "none";
   surfaces = boot.surfaces;

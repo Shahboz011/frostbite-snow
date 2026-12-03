@@ -109,7 +109,8 @@ pub fn state(own: Option<NativeHandle>) -> SystemState {
         (false, false)
     };
     SystemState {
-        fullscreen: shell_says_fullscreen() || foreground_covers_monitor(own),
+        // Only computed when something says fullscreen (exe lookup costs a bit).
+        fullscreen: (shell_says_fullscreen() || foreground_covers_monitor(own)) && !foreground_is_remote_desktop(),
         locked: session_locked(),
         on_battery: on_battery || saver,
     }
@@ -149,20 +150,38 @@ fn describe_foreground() -> String {
         }
         let mut buf = [0u16; 64];
         let class = String::from_utf16_lossy(class_of(fg, &mut buf));
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(fg, Some(&mut pid));
-        let mut exe = String::from("?");
-        if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-            let mut name = [0u16; 260];
-            let mut len = name.len() as u32;
-            if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut len).is_ok() {
-                let full = String::from_utf16_lossy(&name[..len as usize]);
-                exe = full.rsplit('\\').next().unwrap_or(&full).to_string();
-            }
-            let _ = CloseHandle(h);
-        }
-        format!("{exe}, class {class}")
+        format!("{}, class {class}", foreground_exe())
     }
+}
+
+/// File name of the foreground window's program ("mstsc.exe"), "?" if unknown.
+unsafe fn foreground_exe() -> String {
+    let fg = GetForegroundWindow();
+    if fg.is_invalid() {
+        return "?".to_string();
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(fg, Some(&mut pid));
+    let mut exe = String::from("?");
+    if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+        let mut name = [0u16; 260];
+        let mut len = name.len() as u32;
+        if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut len).is_ok() {
+            let full = String::from_utf16_lossy(&name[..len as usize]);
+            exe = full.rsplit('\\').next().unwrap_or(&full).to_string();
+        }
+        let _ = CloseHandle(h);
+    }
+    exe
+}
+
+/// Remote desktop clients: people work inside them full-screen all day, so
+/// they don't count as a full-screen app (the snow stays on top of them).
+const REMOTE_DESKTOP_EXES: &[&str] = &["mstsc.exe", "msrdc.exe", "msrdcw.exe", "windows365.exe"];
+
+fn foreground_is_remote_desktop() -> bool {
+    let exe = unsafe { foreground_exe() }.to_ascii_lowercase();
+    REMOTE_DESKTOP_EXES.contains(&exe.as_str())
 }
 
 pub fn set_visible(window: NativeHandle, visible: bool) {
