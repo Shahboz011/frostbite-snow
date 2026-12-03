@@ -35,10 +35,23 @@ export class FrameLoop {
     this.last = now;
     // Clamp dt so a stall (sleep, debugger) doesn't teleport flakes.
     const dt = Math.min(gap, 100) / 1000;
-    if (this.frame(dt)) {
+    let more = true;
+    try {
+      more = this.frame(dt);
+    } catch (e) {
+      // One bad frame must not end the loop for good: without this, `running`
+      // stays true with no frame queued, so the snow freezes and wake() can
+      // never restart it.
+      this.errors++;
+      if (this.errors <= 5) console.error("frostbite: frame failed", e);
+    }
+    if (more) {
       this.raf = requestAnimationFrame(this.tick);
     } else {
       this.running = false;
     }
   };
+
+  /** Frames that threw (logged, then skipped). */
+  errors = 0;
 }

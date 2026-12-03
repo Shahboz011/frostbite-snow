@@ -336,18 +336,30 @@ const loop = new FrameLoop((dt) => {
     plowLayer.render(plow);
   }
 
-  troll.update(dt);
-  if (troll.dirty) {
-    troll.dirty = false;
-    trollLayer.render(troll);
-    syncInteraction();
+  // The troll and the bunny are extras: if one ever throws, send it away
+  // instead of taking the snow down with it.
+  try {
+    troll.update(dt);
+    if (troll.dirty) {
+      troll.dirty = false;
+      trollLayer.render(troll);
+      syncInteraction();
+    }
+  } catch (e) {
+    console.error("frostbite: troll failed", e);
+    troll.clear();
   }
 
-  bunny.update(dt);
-  if (bunny.dirty) {
-    bunny.dirty = false;
-    bunnyLayer.render(bunny);
-    syncInteraction();
+  try {
+    bunny.update(dt);
+    if (bunny.dirty) {
+      bunny.dirty = false;
+      bunnyLayer.render(bunny);
+      syncInteraction();
+    }
+  } catch (e) {
+    console.error("frostbite: bunny failed", e);
+    bunny.clear();
   }
 
   pileTimer += dt;
