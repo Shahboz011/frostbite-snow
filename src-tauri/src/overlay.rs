@@ -22,7 +22,12 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Er
     *state.overlay.lock().unwrap() = handle;
 
     let layout = layout::compute(state.platform.as_ref(), &win).ok_or("no monitors found")?;
-    apply_bounds(&win, &layout.overlay_rect());
+    let r = layout.overlay_rect();
+    crate::applog::write(
+        "INFO",
+        &format!("snow window {}x{} at ({}, {}) over {} monitor(s), native handle {}", r.w, r.h, r.x, r.y, layout.monitors.len(), if handle.is_some() { "ok" } else { "MISSING" }),
+    );
+    apply_bounds(&win, &r);
     *state.layout.lock().unwrap() = layout;
 
     // Click-through by default; the poll thread flips this when the cursor is
@@ -35,6 +40,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Er
     if let Some(h) = handle {
         state.platform.raise_overlay(h);
     }
+    crate::applog::write("INFO", "snow window shown");
     Ok(())
 }
 

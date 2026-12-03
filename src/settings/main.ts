@@ -187,9 +187,12 @@ function change(patch: Partial<Settings>): void {
 }
 
 /** The snow window's real state (it reports through localStorage). */
+const openedAt = Date.now();
+let overlayStarted: boolean | null = null;
+
 function renderStatus(): void {
   const el = $("status");
-  const { text, warn } = describeStatus(readStatus(), settings.enabled);
+  const { text, warn } = describeStatus(readStatus(), settings.enabled, Date.now(), overlayStarted, Date.now() - openedAt < 15_000);
   el.textContent = (warn ? "⚠ " : "") + text;
   el.title = text;
   el.classList.toggle("warn", warn);
@@ -197,7 +200,19 @@ function renderStatus(): void {
 addEventListener("storage", (e) => {
   if (e.key === STATUS_KEY) renderStatus();
 });
-setInterval(renderStatus, 3000);
+/** Ask the app whether the snow window's page is running, then redraw. */
+function pollStatus(): void {
+  if (native) {
+    invoke<boolean>("overlay_started")
+      .then((v) => (overlayStarted = v))
+      .catch(() => {})
+      .finally(renderStatus);
+  } else {
+    renderStatus();
+  }
+}
+pollStatus();
+setInterval(pollStatus, 3000);
 
 function render(): void {
   const s = settings;

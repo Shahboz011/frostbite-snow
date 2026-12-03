@@ -20,6 +20,9 @@ pub struct Boot {
 /// Everything the frontend needs to start.
 #[tauri::command]
 pub fn boot(app: AppHandle<Wry>, state: State<'_, AppState>) -> Boot {
+    if !state.overlay_booted.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        crate::applog::write("INFO", "snow window page is running (asked for start data)");
+    }
     Boot {
         layout: state.layout.lock().unwrap().clone(),
         surfaces: state.surfaces.lock().unwrap().clone(),
@@ -44,6 +47,12 @@ pub fn notify_update(app: AppHandle<Wry>, build: u32) {
         .title("Frostbite update available")
         .body(format!("Build {build} is ready. Click the snowflake in the tray, then Download."))
         .show();
+}
+
+/// Has the snow window's page started? (Settings warns when it hasn't.)
+#[tauri::command]
+pub fn overlay_started(state: State<'_, AppState>) -> bool {
+    state.overlay_booted.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// A line for the log file from one of the windows (errors, startup notes).

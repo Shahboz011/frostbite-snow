@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use frostbite_platform::{NativeHandle, Platform, Rect, Surfaces, SystemState};
@@ -41,6 +42,9 @@ pub struct AppState {
     pub settings_path: Mutex<Option<PathBuf>>,
     pub power: Mutex<Power>,
     pub debug: bool,
+    /// The snow window's page has asked for its start data (`boot`), i.e. its
+    /// JavaScript is running. Settings and the log warn when it never does.
+    pub overlay_booted: AtomicBool,
 }
 
 impl AppState {
@@ -55,6 +59,7 @@ impl AppState {
             settings_path: Mutex::new(None),
             power: Mutex::new(Power::default()),
             debug: std::env::var_os("FROSTBITE_DEBUG").is_some() || cfg!(debug_assertions),
+            overlay_booted: AtomicBool::new(false),
         }
     }
 }

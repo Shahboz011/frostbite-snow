@@ -43,11 +43,35 @@ pub fn run() {
             commands::open_download,
             commands::log_line,
             commands::open_log,
+            commands::overlay_started,
             commands::quit_app,
         ])
+        // Log each window's page loads: if the snow page never finishes loading,
+        // the log says so.
+        .on_page_load(|webview, payload| {
+            applog::write("INFO", &format!("{} page {:?}: {}", webview.label(), payload.event(), payload.url()));
+        })
         .setup(|app| {
             applog::init(app.path().app_config_dir().ok());
-            applog::write("INFO", &format!("Frostbite {} started", app.package_info().version));
+            applog::write(
+                "INFO",
+                &format!(
+                    "Frostbite {} started (WebView2 {})",
+                    app.package_info().version,
+                    tauri::webview_version().unwrap_or_else(|e| format!("unknown: {e}"))
+                ),
+            );
+            // Watchdog: the snow page should start within seconds.
+            let watch = app.handle().clone();
+            std::thread::spawn(move || {
+                for wait in [20u64, 60] {
+                    std::thread::sleep(std::time::Duration::from_secs(if wait == 20 { 20 } else { 40 }));
+                    if watch.state::<AppState>().overlay_booted.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    applog::write("WARN", &format!("snow window page has not started after {wait} s (its JavaScript never ran)"));
+                }
+            });
             load_settings(app.handle());
             overlay::init(app.handle()).inspect_err(|e| applog::write("ERROR", &format!("overlay window: {e}")))?;
             tray::build(app.handle()).inspect_err(|e| applog::write("ERROR", &format!("tray: {e}")))?;

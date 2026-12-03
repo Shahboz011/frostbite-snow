@@ -407,6 +407,11 @@ async function start(): Promise<void> {
   power = boot.power;
   applyLayout(boot.layout);
   applySettings(boot.settings);
+  logLine(
+    "info",
+    "snow",
+    `running: ${boot.layout.width}x${boot.layout.height}, ${boot.layout.monitors.length} monitor(s), ${renderer.kind}, ${boot.power.paused ? "paused" : "not paused"}, snow ${boot.settings.enabled ? "on" : "off"}`,
+  );
   if (debug) {
     // Console access for tuning and perf checks.
     Object.assign(window, { __frostbite: { sim, renderer, piles, yard, yardRenderer, santa, polar, plow, troll, bunny, loop, layout: () => layout } });

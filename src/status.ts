@@ -80,9 +80,25 @@ export function readStatus(): SnowStatus | null {
   }
 }
 
-/** One line for the Settings window. `warn` marks a problem. */
-export function describeStatus(s: SnowStatus | null, enabled: boolean, now = Date.now()): { text: string; warn: boolean } {
+/**
+ * One line for the Settings window. `warn` marks a problem.
+ * `overlayStarted`: what the app itself says (null = unknown, browser mock).
+ * Without it, a status left in storage by the previous run could pass for
+ * a running snow window right after a restart.
+ */
+export function describeStatus(
+  s: SnowStatus | null,
+  enabled: boolean,
+  now = Date.now(),
+  overlayStarted: boolean | null = null,
+  justOpened = false,
+): { text: string; warn: boolean } {
   if (!enabled) return { text: "Snow is paused", warn: false };
+  if (overlayStarted === false) {
+    return justOpened
+      ? { text: "Snow window is starting…", warn: false }
+      : { text: "Snow window hasn't started (see Open log)", warn: true };
+  }
   if (!s) return { text: "Snow window hasn't started", warn: true };
   if (s.error && s.errorAt && s.errorAt >= s.started) return { text: `Snow error: ${s.error}`, warn: true };
   const stale = now - s.at > 70_000;
