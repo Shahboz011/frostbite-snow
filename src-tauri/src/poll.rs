@@ -57,6 +57,12 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             if next != prev {
                 if next.paused != prev.paused {
                     overlay::set_visible(&app, !next.paused);
+                    let msg = if next.paused {
+                        format!("snow paused: {}", state.platform.pause_reason(own))
+                    } else {
+                        "snow resumed".to_string()
+                    };
+                    crate::applog::write("INFO", &msg);
                 }
                 let _ = app.emit_to(OVERLAY_LABEL, "frostbite://power", next);
             }

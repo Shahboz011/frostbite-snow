@@ -100,6 +100,8 @@ export interface Boot {
   power: Power;
   debug: boolean;
   platform: string;
+  /** 0.1.<build number> in CI builds. */
+  version?: string;
 }
 
 export interface CursorPos {

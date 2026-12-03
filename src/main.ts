@@ -15,7 +15,8 @@ import { TrollLayer } from "./snow/trollRender";
 import { Bunny } from "./snow/bunny";
 import { BunnyLayer } from "./snow/bunnyRender";
 import { DEFAULT_SETTINGS } from "./types";
-import { report, reportError } from "./status";
+import { logLine, report, reportError } from "./status";
+import { checkForUpdate } from "./update";
 import type { Layout, Power, Settings, Surfaces } from "./types";
 
 const canvas = document.getElementById("snow") as HTMLCanvasElement;
@@ -32,6 +33,7 @@ const bridge = createBridge();
 const sim = new SnowSim();
 const renderer = createRenderer(canvas, MAX_FLAKES);
 report({ renderer: renderer.kind, fallback: renderer instanceof Canvas2DRenderer ? renderer.reason : undefined });
+logLine("info", "snow", renderer instanceof Canvas2DRenderer ? `simple mode, graphics not available: ${renderer.reason}` : "snow window started (webgl2)");
 const piles = new PileRenderer(pileCanvas);
 const yard = new Yard(sim.ledges, (x, y, vx, vy, m, k) => sim.emitClump(x, y, vx, vy, m, k));
 const yardRenderer = new YardRenderer(objectCanvas);
@@ -351,7 +353,7 @@ const loop = new FrameLoop((dt) => {
     }
   } catch (e) {
     console.error("frostbite: troll failed", e);
-    reportError(e);
+    reportError(e, "troll");
     troll.clear();
   }
 
@@ -364,7 +366,7 @@ const loop = new FrameLoop((dt) => {
     }
   } catch (e) {
     console.error("frostbite: bunny failed", e);
-    reportError(e);
+    reportError(e, "bunny");
     bunny.clear();
   }
 
@@ -413,6 +415,11 @@ async function start(): Promise<void> {
   // Tell Settings the snow window is alive (and how it is drawing).
   report({ paused: power.paused });
   setInterval(() => report({ paused: power.paused }), 5000);
+  // "New update available": shortly after start, then every 3 hours.
+  const version = boot.version ?? "";
+  const check = () => void checkForUpdate(version, (b) => bridge.notifyUpdate(b));
+  setTimeout(check, bridge.native ? 30_000 : 1000);
+  setInterval(check, 3 * 3600_000);
 
   bridge.onLayout(applyLayout);
   bridge.onSurfaces(applySurfaces);

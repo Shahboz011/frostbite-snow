@@ -148,6 +148,10 @@ impl Platform for WindowsPlatform {
         system::state(own)
     }
 
+    fn pause_reason(&self, own: Option<NativeHandle>) -> String {
+        system::pause_reason(own)
+    }
+
     fn set_overlay_visible(&self, window: NativeHandle, visible: bool) -> bool {
         system::set_visible(window, visible);
         true

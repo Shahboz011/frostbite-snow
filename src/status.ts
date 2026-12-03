@@ -3,7 +3,27 @@
  * Both windows share the app's localStorage (same origin), so the overlay
  * writes here and Settings reads it; a `storage` event tells Settings at once.
  */
+import { invoke } from "@tauri-apps/api/core";
+
 export const STATUS_KEY = "frostbite.status";
+
+const native = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+let logged = 0;
+
+/** A line in the log file (Settings → "Open log"). At most 200 per window. */
+export function logLine(level: "error" | "info", source: string, message: string): void {
+  if (!native || logged >= 200) return;
+  logged++;
+  invoke("log_line", { level, source, message }).catch(() => {});
+}
+
+function describeError(e: unknown): string {
+  if (e instanceof Error) {
+    const stack = (e.stack ?? "").split("\n").slice(1, 5).map((l) => l.trim()).join(" | ");
+    return `${e.name}: ${e.message}${stack ? `  at ${stack}` : ""}`;
+  }
+  return String(e);
+}
 
 export interface SnowStatus {
   /** When the overlay page started (ms since epoch). */
@@ -32,9 +52,16 @@ export function report(patch: Partial<SnowStatus>): void {
   }
 }
 
-export function reportError(e: unknown): void {
+export function reportError(e: unknown, source = "snow"): void {
   const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   report({ error: msg.slice(0, 240), errorAt: Date.now() });
+  logLine("error", source, describeError(e));
+}
+
+/** Settings window: errors go to the log only (the status is the overlay's). */
+export function installErrorLogging(source: string): void {
+  addEventListener("error", (ev) => logLine("error", source, describeError(ev.error ?? ev.message)));
+  addEventListener("unhandledrejection", (ev) => logLine("error", source, describeError(ev.reason)));
 }
 
 /** Call first thing in the overlay, before anything that could throw. */

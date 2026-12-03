@@ -2,13 +2,16 @@
 
 use std::ffi::c_void;
 
-use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::core::{w, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, OpenInputDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS,
@@ -19,7 +22,9 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowRect, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsZoomed,
+    ShowWindow, GWL_STYLE,
+    SW_HIDE, SW_SHOWNOACTIVATE, WS_CAPTION,
 };
 
 use crate::{NativeHandle, PlatformError, Result, SystemState};
@@ -47,6 +52,9 @@ fn shell_says_fullscreen() -> bool {
 
 /// Foreground window covers its whole monitor (borderless-fullscreen games,
 /// F11 browsers, video players). Catches cases the shell API misses.
+/// A maximized window is not fullscreen: on a monitor without a taskbar its
+/// rect (borders included) covers the monitor too, which used to hide the
+/// snow whenever such a window had focus.
 fn foreground_covers_monitor(own: Option<NativeHandle>) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
@@ -56,6 +64,10 @@ fn foreground_covers_monitor(own: Option<NativeHandle>) -> bool {
         let mut buf = [0u16; 64];
         let cls = class_of(fg, &mut buf);
         if SHELL_CLASSES.iter().any(|c| c.encode_utf16().eq(cls.iter().copied())) {
+            return false;
+        }
+        let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+        if IsZoomed(fg).as_bool() || style & WS_CAPTION.0 == WS_CAPTION.0 {
             return false;
         }
         let mut r = RECT::default();
@@ -100,6 +112,56 @@ pub fn state(own: Option<NativeHandle>) -> SystemState {
         fullscreen: shell_says_fullscreen() || foreground_covers_monitor(own),
         locked: session_locked(),
         on_battery: on_battery || saver,
+    }
+}
+
+/// Why `state` says paused, in words, for the log. Names the foreground
+/// program (exe and window class, never the window title: titles can hold
+/// private data).
+pub fn pause_reason(own: Option<NativeHandle>) -> String {
+    let mut why = Vec::new();
+    unsafe {
+        match SHQueryUserNotificationState() {
+            Ok(s) if s == QUNS_BUSY => why.push("Windows reports a full-screen app (QUNS_BUSY)".to_string()),
+            Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN => why.push("a full-screen game or video is running".to_string()),
+            Ok(s) if s == QUNS_PRESENTATION_MODE => why.push("presentation mode is on".to_string()),
+            _ => {}
+        }
+    }
+    if foreground_covers_monitor(own) {
+        why.push("the window in front covers its whole screen".to_string());
+    }
+    if session_locked() {
+        why.push("the screen is locked".to_string());
+    }
+    if why.is_empty() {
+        why.push("unknown".to_string());
+    }
+    format!("{} (window in front: {})", why.join("; "), describe_foreground())
+}
+
+/// "chrome.exe, class Chrome_WidgetWin_1" for the foreground window.
+fn describe_foreground() -> String {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return "none".to_string();
+        }
+        let mut buf = [0u16; 64];
+        let class = String::from_utf16_lossy(class_of(fg, &mut buf));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        let mut exe = String::from("?");
+        if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut name = [0u16; 260];
+            let mut len = name.len() as u32;
+            if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut len).is_ok() {
+                let full = String::from_utf16_lossy(&name[..len as usize]);
+                exe = full.rsplit('\\').next().unwrap_or(&full).to_string();
+            }
+            let _ = CloseHandle(h);
+        }
+        format!("{exe}, class {class}")
     }
 }
 

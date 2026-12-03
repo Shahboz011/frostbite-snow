@@ -13,11 +13,13 @@ pub struct Boot {
     power: Power,
     debug: bool,
     platform: &'static str,
+    /// 0.1.<build number> in CI builds; the update check compares it.
+    version: String,
 }
 
 /// Everything the frontend needs to start.
 #[tauri::command]
-pub fn boot(state: State<'_, AppState>) -> Boot {
+pub fn boot(app: AppHandle<Wry>, state: State<'_, AppState>) -> Boot {
     Boot {
         layout: state.layout.lock().unwrap().clone(),
         surfaces: state.surfaces.lock().unwrap().clone(),
@@ -25,6 +27,53 @@ pub fn boot(state: State<'_, AppState>) -> Boot {
         power: *state.power.lock().unwrap(),
         debug: state.debug,
         platform: state.platform.name(),
+        version: app.package_info().version.to_string(),
+    }
+}
+
+/// The newest release; the update notification and Settings' Download button lead here.
+const RELEASES_URL: &str = "https://github.com/Shahboz011/frostbite-snow/releases/latest";
+
+/// The overlay found a newer build on GitHub: tell the user once.
+#[tauri::command]
+pub fn notify_update(app: AppHandle<Wry>, build: u32) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app
+        .notification()
+        .builder()
+        .title("Frostbite update available")
+        .body(format!("Build {build} is ready. Click the snowflake in the tray, then Download."))
+        .show();
+}
+
+/// A line for the log file from one of the windows (errors, startup notes).
+#[tauri::command]
+pub fn log_line(level: String, source: String, message: String) {
+    let level = if level == "error" { "ERROR" } else { "INFO" };
+    let source: String = source.chars().take(40).collect();
+    let message: String = message.chars().take(2000).collect();
+    crate::applog::write(level, &format!("[{source}] {message}"));
+}
+
+/// Settings → "Open log": show the log file in Notepad.
+#[tauri::command]
+pub fn open_log() {
+    let Some(path) = crate::applog::path() else { return };
+    if !path.exists() {
+        crate::applog::write("INFO", "log opened (nothing logged yet)");
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
+    }
+}
+
+/// Open the newest release page in the default browser.
+#[tauri::command]
+pub fn open_download() {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(RELEASES_URL).spawn();
     }
 }
 

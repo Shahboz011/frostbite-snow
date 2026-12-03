@@ -8,7 +8,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DEFAULT_SETTINGS, type Intensity, type Settings } from "../types";
-import { STATUS_KEY, describeStatus, readStatus } from "../status";
+import { STATUS_KEY, describeStatus, installErrorLogging, readStatus } from "../status";
+import { UPDATE_KEY, pendingUpdate } from "../update";
 
 interface SettingsView {
   settings: Settings;
@@ -84,15 +85,24 @@ const WIND_LABELS: Record<string, string> = {
 };
 
 const native = "__TAURI_INTERNALS__" in window;
+installErrorLogging("settings");
 let settings: Settings = { ...DEFAULT_SETTINGS };
 
 const api = {
   async load(): Promise<SettingsView> {
     if (native) return invoke<SettingsView>("get_settings");
-    return { settings: { ...DEFAULT_SETTINGS }, autostartSupported: true, version: "dev" };
+    return { settings: { ...DEFAULT_SETTINGS }, autostartSupported: true, version: new URLSearchParams(location.search).get("version") ?? "dev" };
   },
   save(s: Settings): void {
     if (native) void invoke("update_settings", { settings: s });
+  },
+  openLog(): void {
+    if (native) void invoke("open_log");
+    else console.log("[mock] open log");
+  },
+  openDownload(): void {
+    if (native) void invoke("open_download");
+    else window.open("https://github.com/Shahboz011/frostbite-snow/releases/latest");
   },
   call(cmd: "send_santa" | "send_polar" | "send_plow" | "send_troll" | "send_bunny" | "shake_snow" | "quit_app"): void {
     if (native) void invoke(cmd);
@@ -162,6 +172,9 @@ function volumeRow(key: "trollVolume" | "bunnyVolume", title: string): HTMLEleme
   range.max = "100";
   range.step = "5";
   range.setAttribute("aria-label", title);
+  // Sliders are full width by default, which squeezed the label on top of it.
+  range.style.flex = "0 0 48%";
+  range.style.width = "48%";
   range.addEventListener("input", () => change({ [key]: Number(range.value) / 100 }));
   row.append(label, range);
   return row;
@@ -267,6 +280,17 @@ async function start(): Promise<void> {
   settings = view.settings;
   buildRows(view.autostartSupported);
   $("version").textContent = `Frostbite ${view.version}`;
+  // "Update available" banner, filled in by the overlay's update check.
+  const showUpdate = () => {
+    const build = pendingUpdate(view.version);
+    $("update").classList.toggle("hidden", build === null);
+    if (build !== null) $("updateText").textContent = `Update available: build ${build} (you have ${view.version})`;
+  };
+  showUpdate();
+  addEventListener("storage", (e) => {
+    if (e.key === UPDATE_KEY) showUpdate();
+  });
+  $("download").addEventListener("click", () => api.openDownload());
 
   $<HTMLInputElement>("enabled").addEventListener("change", (e) => change({ enabled: (e.target as HTMLInputElement).checked }));
   for (const b of $("intensity").querySelectorAll<HTMLButtonElement>("button")) {
@@ -280,6 +304,7 @@ async function start(): Promise<void> {
   $("bunnyNow")?.addEventListener("click", () => api.call("send_bunny"));
   $("shake").addEventListener("click", () => api.call("shake_snow"));
   $("quit").addEventListener("click", () => api.call("quit_app"));
+  $("openLog").addEventListener("click", () => api.openLog());
 
   if (native) {
     void listen<Settings>("frostbite://settings", (e) => {

@@ -1,3 +1,4 @@
+mod applog;
 mod commands;
 mod layout;
 mod overlay;
@@ -24,6 +25,8 @@ pub fn run() {
                 settings_window::show(app);
             }
         }))
+        // Windows notification when a new build is out (see src/update.ts).
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::boot,
@@ -36,12 +39,18 @@ pub fn run() {
             commands::send_troll,
             commands::send_bunny,
             commands::shake_snow,
+            commands::notify_update,
+            commands::open_download,
+            commands::log_line,
+            commands::open_log,
             commands::quit_app,
         ])
         .setup(|app| {
+            applog::init(app.path().app_config_dir().ok());
+            applog::write("INFO", &format!("Frostbite {} started", app.package_info().version));
             load_settings(app.handle());
-            overlay::init(app.handle())?;
-            tray::build(app.handle())?;
+            overlay::init(app.handle()).inspect_err(|e| applog::write("ERROR", &format!("overlay window: {e}")))?;
+            tray::build(app.handle()).inspect_err(|e| applog::write("ERROR", &format!("tray: {e}")))?;
             poll::spawn(app.handle().clone());
             // Opened by the user (Start menu, desktop icon): show Settings.
             // Started at sign-in: stay quietly in the tray.

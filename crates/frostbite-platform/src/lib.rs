@@ -166,6 +166,12 @@ pub trait Platform: Send + Sync {
     /// Fullscreen / lock / power. Called ~2 Hz.
     fn system_state(&self, own: Option<NativeHandle>) -> SystemState;
 
+    /// Why the snow is paused, in words, for the log ("" if unknown). Only
+    /// called when the pause starts.
+    fn pause_reason(&self, _own: Option<NativeHandle>) -> String {
+        String::new()
+    }
+
     /// Show or hide the overlay without activating it. Returns false if the
     /// backend can't, and the app falls back to the toolkit.
     fn set_overlay_visible(&self, window: NativeHandle, visible: bool) -> bool;

@@ -28,6 +28,9 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
+      - name: Stamp version (0.1.<build number>)
+        run: node scripts/stamp-version.mjs ${{ github.run_number }}
+
       - name: Type-check frontend
         run: npm run typecheck
 

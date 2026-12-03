@@ -29,6 +29,8 @@ export interface Bridge {
   /** "Send the bunny now". */
   onBunnyNow(cb: () => void): void;
   setHitRegions(regions: Rect[], capture: boolean): void;
+  /** A newer build is on GitHub: show a Windows notification. */
+  notifyUpdate(build: number): void;
 }
 
 export function createBridge(): Bridge {
@@ -75,6 +77,9 @@ class TauriBridge implements Bridge {
   }
   setHitRegions(regions: Rect[], capture: boolean) {
     void invoke("set_hit_regions", { regions, capture });
+  }
+  notifyUpdate(build: number) {
+    void invoke("notify_update", { build });
   }
 }
 
@@ -338,6 +343,8 @@ class BrowserBridge implements Bridge {
       power: { ...this.power },
       debug: true,
       platform: "browser",
+      // ?version=0.1.5 to try the update check.
+      version: new URLSearchParams(location.search).get("version") ?? "0.1.0",
     };
   }
   onLayout(cb: (l: Layout) => void) {
@@ -378,4 +385,7 @@ class BrowserBridge implements Bridge {
     this.bunnyCbs.push(cb);
   }
   setHitRegions() {}
+  notifyUpdate(build: number) {
+    console.info(`[mock] notification: Frostbite build ${build} is available`);
+  }
 }
