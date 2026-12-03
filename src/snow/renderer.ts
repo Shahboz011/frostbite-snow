@@ -93,7 +93,9 @@ export class WebGLRenderer implements Renderer {
       preserveDrawingBuffer: false,
       powerPreference: "low-power",
     });
-    if (!gl) throw new Error("WebGL2 unavailable");
+    // Without a usable GPU (remote desktop, VMs, blocklisted drivers) Chromium
+    // may hand back a context that is already lost; shaders then fail to build.
+    if (!gl || gl.isContextLost()) throw new Error("WebGL2 unavailable");
     this.gl = gl;
     this.data = new Float32Array(cap * STRIDE);
     this.setup();
@@ -210,6 +212,10 @@ export function createRenderer(canvas: HTMLCanvasElement, cap: number): Renderer
     return new WebGLRenderer(canvas, cap);
   } catch (e) {
     console.warn("Falling back to Canvas2D:", e);
-    return new Canvas2DRenderer(canvas);
+    // A canvas that already handed out a WebGL context returns null for "2d",
+    // so draw on a fresh canvas in its place.
+    const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+    canvas.replaceWith(fresh);
+    return new Canvas2DRenderer(fresh);
   }
 }
