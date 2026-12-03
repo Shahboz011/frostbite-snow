@@ -183,6 +183,8 @@ export class WebGLRenderer implements Renderer {
 /** Fallback for machines without WebGL2 (rare: remote desktop, broken drivers). */
 export class Canvas2DRenderer implements Renderer {
   readonly kind = "canvas2d" as const;
+  /** Why WebGL2 couldn't be used. */
+  reason = "";
   private ctx: CanvasRenderingContext2D;
   private scale = 1;
   constructor(private canvas: HTMLCanvasElement) {
@@ -216,6 +218,8 @@ export function createRenderer(canvas: HTMLCanvasElement, cap: number): Renderer
     // so draw on a fresh canvas in its place.
     const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
     canvas.replaceWith(fresh);
-    return new Canvas2DRenderer(fresh);
+    const r = new Canvas2DRenderer(fresh);
+    r.reason = e instanceof Error ? e.message : String(e);
+    return r;
   }
 }

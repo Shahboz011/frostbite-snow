@@ -8,6 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { DEFAULT_SETTINGS, type Intensity, type Settings } from "../types";
+import { STATUS_KEY, describeStatus, readStatus } from "../status";
 
 interface SettingsView {
   settings: Settings;
@@ -172,10 +173,23 @@ function change(patch: Partial<Settings>): void {
   api.save(settings);
 }
 
+/** The snow window's real state (it reports through localStorage). */
+function renderStatus(): void {
+  const el = $("status");
+  const { text, warn } = describeStatus(readStatus(), settings.enabled);
+  el.textContent = (warn ? "⚠ " : "") + text;
+  el.title = text;
+  el.classList.toggle("warn", warn);
+}
+addEventListener("storage", (e) => {
+  if (e.key === STATUS_KEY) renderStatus();
+});
+setInterval(renderStatus, 3000);
+
 function render(): void {
   const s = settings;
   $<HTMLInputElement>("enabled").checked = s.enabled;
-  $("status").textContent = s.enabled ? "Snow is falling on your desktop" : "Snow is paused";
+  renderStatus();
   for (const b of $("intensity").querySelectorAll<HTMLButtonElement>("button")) {
     const on = b.dataset.v === s.intensity;
     b.classList.toggle("on", on);

@@ -1,7 +1,8 @@
+import "./statusInit";
 import { createBridge } from "./bridge";
 import { FrameLoop } from "./loop";
 import { PileRenderer } from "./snow/piles";
-import { createRenderer } from "./snow/renderer";
+import { Canvas2DRenderer, createRenderer } from "./snow/renderer";
 import { MAX_FLAKES, SnowSim } from "./snow/sim";
 import { Yard } from "./snow/yard";
 import { YardRenderer } from "./snow/yardRender";
@@ -14,6 +15,7 @@ import { TrollLayer } from "./snow/trollRender";
 import { Bunny } from "./snow/bunny";
 import { BunnyLayer } from "./snow/bunnyRender";
 import { DEFAULT_SETTINGS } from "./types";
+import { report, reportError } from "./status";
 import type { Layout, Power, Settings, Surfaces } from "./types";
 
 const canvas = document.getElementById("snow") as HTMLCanvasElement;
@@ -29,6 +31,7 @@ const debugEl = document.getElementById("debug") as HTMLDivElement;
 const bridge = createBridge();
 const sim = new SnowSim();
 const renderer = createRenderer(canvas, MAX_FLAKES);
+report({ renderer: renderer.kind, fallback: renderer instanceof Canvas2DRenderer ? renderer.reason : undefined });
 const piles = new PileRenderer(pileCanvas);
 const yard = new Yard(sim.ledges, (x, y, vx, vy, m, k) => sim.emitClump(x, y, vx, vy, m, k));
 const yardRenderer = new YardRenderer(objectCanvas);
@@ -180,6 +183,7 @@ function applySettings(s: Settings): void {
 
 function applyPower(p: Power): void {
   power = p;
+  report({ paused: p.paused });
   updateFpsCap();
   if (p.paused) loop.stop();
   else wake();
@@ -347,6 +351,7 @@ const loop = new FrameLoop((dt) => {
     }
   } catch (e) {
     console.error("frostbite: troll failed", e);
+    reportError(e);
     troll.clear();
   }
 
@@ -359,6 +364,7 @@ const loop = new FrameLoop((dt) => {
     }
   } catch (e) {
     console.error("frostbite: bunny failed", e);
+    reportError(e);
     bunny.clear();
   }
 
@@ -403,6 +409,10 @@ async function start(): Promise<void> {
     // Console access for tuning and perf checks.
     Object.assign(window, { __frostbite: { sim, renderer, piles, yard, yardRenderer, santa, polar, plow, troll, bunny, loop, layout: () => layout } });
   }
+
+  // Tell Settings the snow window is alive (and how it is drawing).
+  report({ paused: power.paused });
+  setInterval(() => report({ paused: power.paused }), 5000);
 
   bridge.onLayout(applyLayout);
   bridge.onSurfaces(applySurfaces);

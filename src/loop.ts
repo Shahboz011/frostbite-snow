@@ -1,3 +1,5 @@
+import { reportError } from "./status";
+
 /**
  * requestAnimationFrame loop with an FPS cap that stops completely when the
  * scene is idle (no rAF callbacks at all = ~0% CPU).
@@ -43,7 +45,10 @@ export class FrameLoop {
       // stays true with no frame queued, so the snow freezes and wake() can
       // never restart it.
       this.errors++;
-      if (this.errors <= 5) console.error("frostbite: frame failed", e);
+      if (this.errors <= 5) {
+        console.error("frostbite: frame failed", e);
+        reportError(e);
+      }
     }
     if (more) {
       this.raf = requestAnimationFrame(this.tick);
