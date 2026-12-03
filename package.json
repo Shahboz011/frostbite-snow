@@ -14,11 +14,11 @@
     "build:nsis": "tauri build --bundles nsis"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.0"
+    "@tauri-apps/api": "^2.13.0"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
-    "@tauri-apps/cli": "^2.12.0",
+    "@tauri-apps/cli": "^2.13.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.0"
   }
